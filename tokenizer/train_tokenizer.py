@@ -45,8 +45,8 @@ def prepare_corpus():
 
         for sample in train_data:
 
-            english = sample["en"].strip()
-            nepali = sample["ne"].strip()
+            english = sample['en'].strip()
+            nepali = sample['ne'].strip()
 
             if english:
                 file.write(english + "\n")
