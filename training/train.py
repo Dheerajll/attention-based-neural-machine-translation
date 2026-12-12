@@ -47,14 +47,17 @@ model = Seq2Seq(
     padding_idx=3
 )
 
-device = torch.device(
-    "mps" if torch.backends.mps.is_available()
-    else "cpu"
-)
+if torch.cuda.is_available():
+    device = torch.device("cuda")
+elif torch.backends.mps.is_available():
+    device = torch.device("mps")
+else:
+    device = torch.device("cpu")
+
+print(f"Using device: {device}")
 
 model = model.to(device)
 
-print(f"Using device: {device}")
 
 
 PAD_ID = 3
@@ -65,7 +68,8 @@ criterion = nn.CrossEntropyLoss(
 
 optimizer = torch.optim.Adam(
     model.parameters(),
-    lr=0.001
+    lr=0.001,
+    weight_decay=1e-5
 )
 
 

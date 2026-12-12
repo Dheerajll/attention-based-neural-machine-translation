@@ -22,7 +22,8 @@ class Encoder(nn.Module):
             hidden_size=hidden_size,
             num_layers=num_layers,
             bidirectional=True,
-            batch_first=True
+            batch_first=True,
+            dropout=0.2
         )
 
 

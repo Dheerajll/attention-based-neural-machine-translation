@@ -80,6 +80,7 @@ class Decoder(nn.Module):
             num_layers=num_layers,
             batch_first=True,
             bidirectional=False,
+            dropout=0.2
         )
 
         self.attention = BahdanauAttention(
