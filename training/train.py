@@ -188,7 +188,8 @@ def evaluate(model, val_loader, criterion, device):
 #NEW: epoch loop with model saving and early stopping
 best_val_loss = float("inf")
 bad_epochs = 0
-
+epoch_train_loss = []
+epoch_val_loss = []
 for epoch in range(EPOCHS):
 
     start_time = time.time()
@@ -201,6 +202,9 @@ for epoch in range(EPOCHS):
         device
     )
     val_loss = evaluate(model, val_loader, criterion, device)
+
+    epoch_train_loss.append(train_loss)
+    epoch_train_loss.append(val_loss)
 
     minutes = (time.time() - start_time) / 60
 
