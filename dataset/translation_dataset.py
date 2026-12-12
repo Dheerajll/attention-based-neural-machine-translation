@@ -74,3 +74,63 @@ class TranslationDataset(Dataset):
                 decoder_target, dtype=torch.long
             )
         }
+
+
+from torch.nn.utils.rnn import pad_sequence
+
+
+
+#this function is used to pad the batch samples  with uneven sequences
+#we use the util function of torch pad_sequence for this
+def collate_fn(batch):
+
+    source_sequences = [
+        sample["source"] for sample in batch
+    ]
+
+    decoder_inputs = [
+        sample["decoder_input"] for sample in batch
+    ]
+
+    decoder_targets = [
+        sample["decoder_target"] for sample in batch
+    ]
+
+    PAD_ID = 3
+
+    #source lengths are used to prevent the encoer GRU/RNN/LSTM from treating the paddings as normal tokens and 
+    #processing them creating unnecessary hidden state.
+    source_lengths = torch.tensor(
+    [len(seq) for seq in source_sequences],
+    dtype=torch.long
+)
+
+    source_padded = pad_sequence(
+        source_sequences,
+        batch_first=True,
+        padding_value=PAD_ID
+    )
+
+    decoder_input_padded = pad_sequence(
+        decoder_inputs,
+        batch_first=True,
+        padding_value=PAD_ID
+    )
+
+    decoder_target_padded = pad_sequence(
+        decoder_targets,
+        batch_first=True,
+        padding_value=PAD_ID
+    )
+
+    #this is padding mask which will prevent the attention layer from paying attention to the paddings
+    #like normal tokens
+    source_mask = source_padded != PAD_ID
+
+    return {
+        "source": source_padded,
+        "source_lengths": source_lengths,
+        "decoder_input": decoder_input_padded,
+        "decoder_target": decoder_target_padded,
+        "source_mask": source_mask
+    }
