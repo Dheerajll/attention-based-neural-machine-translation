@@ -71,7 +71,9 @@ class BahdanauAttention(nn.Module):
         context = torch.bmm(
             attention_weights.unsqueeze(1),
             encoder_outputs
-        ).squeeze(-1)
+        ).squeeze(1)
 
+        #context shape -> [B,1024]
+        #attention weights shape -> [B,S]
 
         return context,attention_weights

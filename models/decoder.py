@@ -1,13 +1,6 @@
-from typing import Any
-
-import torch.nn as nn
-
-
-
-
-
 import torch
 import torch.nn as nn
+from models.attention import BahdanauAttention
 
 '''
 Why do we need this class?
@@ -73,7 +66,7 @@ class DecoderInit(nn.Module):
 
 
 class Decoder(nn.Module):
-    def __init__(self,vocab_size,embedding_dim = 256,padding_idx=3,hidden_size=512,num_layers=2) -> None:
+    def __init__(self,vocab_size,embedding_dim = 256,padding_idx=3,hidden_size=512,num_layers=2,attention_dim=512,encoder_dim = 1024) -> None:
         super().__init__()
 
         self.embedding = nn.Embedding(
@@ -86,6 +79,68 @@ class Decoder(nn.Module):
             hidden_size=hidden_size,
             num_layers=num_layers,
             batch_first=True,
-            bidirectional=False
+            bidirectional=False,
         )
+
+        self.attention = BahdanauAttention(
+            encoder_dim=encoder_dim,
+            decoder_dim=hidden_size,
+            attention_dim=attention_dim
+        )
+
+        '''
+        Output projection layer that projects the context vector and current decoder's hidden state
+        into logits or vocab size for token prediction.
+        '''
+
+        self.output_projection = nn.Linear(
+            hidden_size + encoder_dim,
+            vocab_size
+        )
+
+
+    def forward(self,inputs,encoder_outputs,source_mask,initial_hidden):
+
+        #Embedding layers
+
+        embedded = self.embedding(inputs)
+
+        #Process entire teacher forced input sequence
+
+        decoder_outputs,hidden = self.gru(embedded,initial_hidden)
+
+        logits_list = []
+        attention_list = []
+
+
+        # Calculate attention separately at every time step
+
+        for t in range(decoder_outputs.size(1)):
+            
+            #current decoder top layer representation
+            decoder_step = decoder_outputs[:,t,:]
+
+            #calculate the attention weights and context vector based on current decode hidden state,
+
+            context,attention_weights = self.attention(decoder_step,encoder_outputs,source_mask)
+
+            # Combine decoder representation and context
+            combined = torch.cat(
+                (decoder_step, context),
+                dim=1
+            )
+
+             # Predict vocabulary scores
+            logits = self.output_projection(combined)
+
+            logits_list.append(logits)
+            attention_list.append(attention_weights)
+
+        # Restore sequence dimension
+        logits = torch.stack(logits_list, dim=1)
+        attention_weights = torch.stack(attention_list, dim=1)
+
+        return logits, hidden, attention_weights
+
+
 
