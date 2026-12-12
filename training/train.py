@@ -23,7 +23,7 @@ def is_short(sample):
 train_dataset.dataset = train_dataset.dataset.filter(is_short)
 
 BATCH_SIZE = 32
-EPOCHS = 10
+EPOCHS = 25
 PATIENCE = 2 # stop if val loss doesn't improve for 2 epochs
 
 train_loader = DataLoader(
