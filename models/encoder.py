@@ -56,14 +56,19 @@ class Encoder(nn.Module):
 
         the outputs will be packed output
         '''
-        packed_outputs,hidden = self.gru(embedded)
+        packed_outputs,hidden = self.gru(packed)
 
         #unpacking the packed outputs
 
         outputs, _ = pad_packed_sequence(
             packed_outputs,
-            batch_first=True
+            batch_first=True,
+            total_length=inputs.size(1)
         )
-
+        '''
+        One note the reason we pack and unpack the padding is because packed_padding has a special datatype
+        that the gru can acknowledge and use but the gru then produces the packed_outputs which we have to unpack
+        to get our desired output.
+        '''
         return outputs,hidden
     
