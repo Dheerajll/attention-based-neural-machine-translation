@@ -73,12 +73,19 @@ class DecoderInit(nn.Module):
 
 
 class Decoder(nn.Module):
-    def __init__(self,vocab_size,embedding_dim = 256,padding_idx=3) -> None:
+    def __init__(self,vocab_size,embedding_dim = 256,padding_idx=3,hidden_size=512,num_layers=2) -> None:
         super().__init__()
 
         self.embedding = nn.Embedding(
             num_embeddings=vocab_size,
             embedding_dim=embedding_dim,
             padding_idx=padding_idx
+        )
+        self.gru = nn.GRU(
+            input_size=embedding_dim,
+            hidden_size=hidden_size,
+            num_layers=num_layers,
+            batch_first=True,
+            bidirectional=False
         )
 
