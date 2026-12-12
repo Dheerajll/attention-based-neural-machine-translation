@@ -60,7 +60,7 @@ class BahdanauAttention(nn.Module):
 
         #Prevent attention from looking at the padded positions
 
-        scores = scores.masked_fill(~source_mask,-1e9)
+        scores = scores.masked_fill(~source_mask,torch.finfo(scores.dtype).min)
 
         #Converts scores into attention weights
 

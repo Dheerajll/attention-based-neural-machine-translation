@@ -12,8 +12,19 @@ import time
 train_dataset = TranslationDataset(split="train")
 val_dataset = TranslationDataset(split="validation")
 
+#skip training sentecnces  with over 60 words
+MAX_WORDS = 60
+
+
+def is_short(sample):
+    return (len(sample["en"].split()) <= MAX_WORDS
+            and len(sample["ne"].split()) <= MAX_WORDS)
+
+train_dataset.dataset = train_dataset.dataset.filter(is_short)
 
 BATCH_SIZE = 32
+EPOCHS = 10
+PATIENCE = 2 # stop if val loss doesn't improve for 2 epochs
 
 train_loader = DataLoader(
     train_dataset,
@@ -73,13 +84,18 @@ optimizer = torch.optim.Adam(
 )
 
 
+#NEW: mixed precision (only used on GPU)
+use_amp = device.type == "cuda"
+scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+
+
 def train_one_epoch(model, train_loader, optimizer, criterion, device):
     model.train()
 
     total_loss = 0.0
     total_tokens = 0
 
-    for batch in train_loader:
+    for step , batch in enumerate(train_loader):
 
         source = batch["source"].to(device)
         decoder_input = batch["decoder_input"].to(device)
@@ -91,21 +107,27 @@ def train_one_epoch(model, train_loader, optimizer, criterion, device):
         #clearing gradients
         optimizer.zero_grad()
 
-        #forward pass
-        logits, attention_weights = model(
-            source,
-            source_lengths,
-            source_mask,
-            decoder_input
-        )
+        #NEW: autocast does the forward pass in 16-bit where it is safe
+        with torch.autocast(device.type, enabled=use_amp):
 
-        #calculating loss
-        loss = criterion(
-        logits.reshape(-1, logits.size(-1)),
-        decoder_target.reshape(-1))
+            #forward pass
+            logits, attention_weights = model(
+                source,
+                source_lengths,
+                source_mask,
+                decoder_input
+            )
+
+            #calculating loss
+            loss = criterion(
+            logits.reshape(-1, logits.size(-1)),
+            decoder_target.reshape(-1))
 
         #initiating backpropagation
-        loss.backward()
+        scaler.scale(loss).backward()  #NEW: scale loss before backward
+
+        #NEW: bring gradients back to normal size before clipping
+        scaler.unscale_(optimizer)
 
         #gradient clipping to avoid  exploding gradients
         torch.nn.utils.clip_grad_norm_(
@@ -114,32 +136,85 @@ def train_one_epoch(model, train_loader, optimizer, criterion, device):
         )
 
         #updating model parameters
-        optimizer.step()
+        scaler.step(optimizer)  #NEW
+        scaler.update()         #NEW
 
         num_tokens = (decoder_target != PAD_ID).sum().item()
 
         total_loss += loss.item() * num_tokens
         total_tokens += num_tokens
 
+        #NEW: show progress so we know it is not stuck
+        if step % 500 == 0:
+            print(f"step {step}/{len(train_loader)} loss {loss.item():.4f}", flush=True)
+
 
     average_loss = total_loss / total_tokens
     return average_loss
 
+#NEW: same as training but without updating the model
+def evaluate(model, val_loader, criterion, device):
+    model.eval()
 
-start_time = time.time()
+    total_loss = 0.0
+    total_tokens = 0
 
-train_loss = train_one_epoch(
-    model,
-    train_loader,
-    optimizer,
-    criterion,
-    device
-)
+    with torch.no_grad():
+        for batch in val_loader:
 
-end_time = time.time()
+            source = batch["source"].to(device)
+            decoder_input = batch["decoder_input"].to(device)
+            decoder_target = batch["decoder_target"].to(device)
+            source_mask = batch["source_mask"].to(device)
 
-epoch_duration = end_time - start_time
+            logits, attention_weights = model(
+                source,
+                batch["source_lengths"],
+                source_mask,
+                decoder_input
+            )
 
-print(f"Training Loss: {train_loss:.4f}")
-print(f"Epoch Duration: {epoch_duration:.2f} seconds")
-print(f"Epoch Duration: {epoch_duration / 60:.2f} minutes")
+            loss = criterion(
+                logits.reshape(-1, logits.size(-1)),
+                decoder_target.reshape(-1))
+
+            num_tokens = (decoder_target != PAD_ID).sum().item()
+
+            total_loss += loss.item() * num_tokens
+            total_tokens += num_tokens
+
+    return total_loss / total_tokens
+
+#NEW: epoch loop with model saving and early stopping
+best_val_loss = float("inf")
+bad_epochs = 0
+
+for epoch in range(EPOCHS):
+
+    start_time = time.time()
+
+    train_loss = train_one_epoch(
+        model,
+        train_loader,
+        optimizer,
+        criterion,
+        device
+    )
+    val_loss = evaluate(model, val_loader, criterion, device)
+
+    minutes = (time.time() - start_time) / 60
+
+    print(f"Epoch {epoch + 1}: train loss {train_loss:.4f}, "
+          f"val loss {val_loss:.4f}, time {minutes:.2f} minutes")
+
+    if val_loss < best_val_loss:
+        #model improved, so save it
+        best_val_loss = val_loss
+        bad_epochs = 0
+        torch.save(model.state_dict(), "checkpoints/best_model.pt")
+        print("Saved best model")
+    else:
+        bad_epochs += 1
+        if bad_epochs >= PATIENCE:
+            print("Early stopping")
+            break
